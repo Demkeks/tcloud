@@ -46,7 +46,11 @@ DOMAIN=мой-домен.freedns.org BOT_TOKEN=123:ABC ALLOWED_USER_IDS=111,222 
 | `app/web.py` | REST API + отдача статики |
 | `app/thumbs.py` | `get_file` → ресайз → дисковый кэш |
 | `app/health.py` | проверка доступности файлов в Telegram |
-| `webapp/` | SPA на Tailwind (CDN) без сборки |
+| `webapp/` | SPA без сборки: свой CSS (`style.css`) + ванильный JS |
+
+Внешних зависимостей у фронтенда нет, кроме обязательного
+`telegram-web-app.js` с `telegram.org`. Стили и шрифт (системный стек)
+локальные — страница не мигает и открывается без сети до CDN.
 
 ## Ограничения
 

@@ -153,9 +153,7 @@ function renderFolders() {
     flattenFolders().forEach((folder) => {
         const active = folder.id === state.currentFolderId && !state.tag;
         const div = document.createElement('div');
-        div.className = `px-2 py-1.5 rounded-md cursor-pointer text-sm truncate transition ${
-            active ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100 text-gray-700'
-        }`;
+        div.className = active ? 'nav-item active' : 'nav-item';
         div.style.paddingLeft = `${8 + folder.depth * 14}px`;
         div.textContent = `📁 ${folder.name}`;
         div.onclick = () => {
@@ -172,16 +170,14 @@ function renderTags() {
     container.innerHTML = '';
 
     if (!state.tags.length) {
-        container.innerHTML = '<p class="px-2 py-1 text-xs text-gray-400">Пока нет тегов</p>';
+        container.innerHTML = '<p class="nav-empty">Пока нет тегов</p>';
         return;
     }
 
     state.tags.forEach((tag) => {
         const active = state.tag.toLowerCase() === tag.name.toLowerCase();
         const div = document.createElement('div');
-        div.className = `px-2 py-1.5 rounded-md cursor-pointer text-sm truncate transition ${
-            active ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100 text-gray-700'
-        }`;
+        div.className = active ? 'nav-item active' : 'nav-item';
         div.textContent = `#${tag.name} · ${tag.count}`;
         div.onclick = () => {
             state.tag = active ? '' : tag.name;
@@ -217,40 +213,40 @@ function renderFiles() {
 
 function fileCard(file) {
     const card = document.createElement('div');
-    card.className = 'bg-white rounded-xl overflow-hidden shadow-sm border border-gray-100 hover:shadow-md transition flex flex-col';
+    card.className = 'card';
 
     const preview = document.createElement('div');
-    preview.className = 'relative h-28 bg-gray-100 flex items-center justify-center cursor-pointer overflow-hidden';
+    preview.className = 'card-preview';
 
     if (file.has_preview) {
         const img = document.createElement('img');
         img.loading = 'lazy';
         img.alt = file.file_name;
-        img.className = 'w-full h-full object-cover';
+        img.className = 'card-img';
         img.src = `/api/files/${file.id}/thumb?w=320`;
         img.onerror = () => {
             img.remove();
-            preview.innerHTML = `<span class="text-3xl">${iconFor(file)}</span>`;
+            preview.innerHTML = `<span class="card-icon">${iconFor(file)}</span>`;
         };
         img.onclick = () => openLightbox(img.src);
         preview.appendChild(img);
     } else {
-        preview.innerHTML = `<span class="text-3xl">${iconFor(file)}</span>`;
+        preview.innerHTML = `<span class="card-icon">${iconFor(file)}</span>`;
     }
 
     if (file.status === 'broken') {
         const badge = document.createElement('span');
-        badge.className = 'absolute top-1 right-1 px-1.5 py-0.5 bg-red-600 text-white text-[10px] rounded';
+        badge.className = 'badge-broken';
         badge.textContent = 'битый';
         preview.appendChild(badge);
     }
 
     if (file.tags.length) {
         const tagsRow = document.createElement('div');
-        tagsRow.className = 'absolute bottom-1 left-1 flex flex-wrap gap-1';
+        tagsRow.className = 'card-tags';
         file.tags.slice(0, 2).forEach((tag) => {
             const chip = document.createElement('span');
-            chip.className = 'px-1 py-0.5 bg-black/50 text-white text-[10px] rounded';
+            chip.className = 'tag-chip';
             chip.textContent = `#${tag}`;
             tagsRow.appendChild(chip);
         });
@@ -258,22 +254,22 @@ function fileCard(file) {
     }
 
     const body = document.createElement('div');
-    body.className = 'p-2 flex-1 flex flex-col gap-1';
+    body.className = 'card-body';
 
     const name = document.createElement('div');
-    name.className = 'text-xs font-medium text-gray-800 truncate';
+    name.className = 'card-name';
     name.title = file.file_name;
     name.textContent = file.file_name;
 
     const meta = document.createElement('div');
-    meta.className = 'text-[11px] text-gray-500';
+    meta.className = 'card-meta';
     meta.textContent = formatSize(file.file_size);
 
     const actions = document.createElement('div');
-    actions.className = 'mt-1 flex gap-1';
+    actions.className = 'card-actions';
     actions.innerHTML = `
-        <button data-action="send" class="flex-1 px-2 py-1 bg-blue-600 text-white rounded text-[11px] font-medium hover:bg-blue-700 transition">Отправить</button>
-        <button data-action="more" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-[11px] font-medium hover:bg-gray-200 transition">⋯</button>
+        <button data-action="send" class="btn btn-primary btn-xs">Отправить</button>
+        <button data-action="more" class="btn btn-ghost btn-xs">⋯</button>
     `;
 
     actions.querySelector('[data-action="send"]').onclick = () => sendFile(file);
@@ -322,15 +318,15 @@ function openFileMenu(file) {
     ];
 
     openModal(
-        `<p class="text-sm font-medium text-gray-800 truncate">${escapeHtml(file.file_name)}</p>
-         <p class="text-xs text-gray-500 mb-3">${formatSize(file.file_size)} · проверено: ${file.last_checked_at ? formatDate(file.last_checked_at) : 'никогда'}</p>
-         <div class="space-y-1">
+        `<p class="modal-title">${escapeHtml(file.file_name)}</p>
+         <p class="modal-sub">${formatSize(file.file_size)} · проверено: ${file.last_checked_at ? formatDate(file.last_checked_at) : 'никогда'}</p>
+         <div class="menu">
             ${actions.map(([label], i) => `
-                <button data-i="${i}" class="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-gray-100 transition ${
-                    label === 'Удалить' ? 'text-red-600' : 'text-gray-700'
-                }">${label}</button>`).join('')}
+                <button data-i="${i}" class="menu-item${label === 'Удалить' ? ' danger' : ''}">${label}</button>`).join('')}
          </div>
-         <button data-close class="mt-3 w-full px-3 py-2 bg-gray-100 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-200 transition">Отмена</button>`,
+         <div class="modal-actions">
+            <button data-close class="btn btn-ghost">Отмена</button>
+         </div>`,
         (root) => {
             root.querySelectorAll('[data-i]').forEach((btn) => {
                 btn.onclick = () => actions[Number(btn.dataset.i)][1]();
@@ -343,11 +339,12 @@ function openFileMenu(file) {
 function renameFile(file) {
     const base = file.file_name.replace(/\.[^.]+$/, '');
     openModal(
-        `<p class="text-sm font-medium text-gray-800 mb-3">Переименовать</p>
-         <input id="renameInput" value="${escapeAttr(base)}" class="w-full px-3 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-         <div class="mt-3 flex gap-2">
-            <button id="renameCancel" class="flex-1 px-3 py-2 bg-gray-100 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-200 transition">Отмена</button>
-            <button id="renameOk" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 transition">Сохранить</button>
+        `<p class="modal-title">Переименовать</p>
+         <p class="modal-sub">Расширение указывать не обязательно.</p>
+         <input id="renameInput" class="input" value="${escapeAttr(base)}">
+         <div class="modal-actions">
+            <button id="renameCancel" class="btn btn-ghost">Отмена</button>
+            <button id="renameOk" class="btn btn-primary">Сохранить</button>
          </div>`,
         (root) => {
             const input = root.querySelector('#renameInput');
@@ -376,20 +373,20 @@ function editTags(file) {
     const current = [...file.tags];
 
     const chips = (tags) => tags.map((tag, i) => `
-        <span class="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-700 rounded text-xs">
+        <span class="chip">
             #${escapeHtml(tag)}
-            <button data-remove="${i}" class="text-blue-400 hover:text-blue-700 leading-none">&times;</button>
+            <button data-remove="${i}" class="chip-x">&times;</button>
         </span>`).join('');
 
     openModal(
-        `<p class="text-sm font-medium text-gray-800 mb-1">Теги</p>
-         <p class="text-xs text-gray-500 mb-3">Максимум 10, Enter — добавить</p>
-         <div id="tagChips" class="flex flex-wrap gap-1.5 mb-2"></div>
-         <input id="tagInput" placeholder="новый тег" class="w-full px-3 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-         <div id="tagSuggestions" class="mt-2 flex flex-wrap gap-1.5"></div>
-         <div class="mt-3 flex gap-2">
-            <button id="tagCancel" class="flex-1 px-3 py-2 bg-gray-100 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-200 transition">Отмена</button>
-            <button id="tagOk" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 transition">Сохранить</button>
+        `<p class="modal-title">Теги</p>
+         <p class="hint">Максимум 10, Enter — добавить</p>
+         <div id="tagChips" class="chip-list"></div>
+         <input id="tagInput" class="input" placeholder="новый тег">
+         <div id="tagSuggestions" class="suggestions"></div>
+         <div class="modal-actions">
+            <button id="tagCancel" class="btn btn-ghost">Отмена</button>
+            <button id="tagOk" class="btn btn-primary">Сохранить</button>
          </div>`,
         (root) => {
             const input = root.querySelector('#tagInput');
@@ -397,7 +394,7 @@ function editTags(file) {
             const suggestions = root.querySelector('#tagSuggestions');
 
             const paint = () => {
-                chipsBox.innerHTML = chips(current) || '<span class="text-xs text-gray-400">без тегов</span>';
+                chipsBox.innerHTML = chips(current) || '<span class="hint">без тегов</span>';
                 chipsBox.querySelectorAll('[data-remove]').forEach((btn) => {
                     btn.onclick = () => {
                         current.splice(Number(btn.dataset.remove), 1);
@@ -410,7 +407,7 @@ function editTags(file) {
                     .filter((name) => !current.some((t) => t.toLowerCase() === name.toLowerCase()))
                     .slice(0, 8);
                 suggestions.innerHTML = remaining
-                    .map((name) => `<button data-suggest="${escapeAttr(name)}" class="px-2 py-0.5 bg-gray-100 text-gray-600 rounded text-xs hover:bg-gray-200 transition">#${escapeHtml(name)}</button>`)
+                    .map((name) => `<button data-suggest="${escapeAttr(name)}" class="suggestion">#${escapeHtml(name)}</button>`)
                     .join('');
                 suggestions.querySelectorAll('[data-suggest]').forEach((btn) => {
                     btn.onclick = () => add(btn.dataset.suggest);
@@ -460,15 +457,18 @@ function editTags(file) {
 function moveFile(file) {
     const options = flattenFolders();
     openModal(
-        `<p class="text-sm font-medium text-gray-800 mb-3">Переместить в папку</p>
-         <div class="space-y-0.5 max-h-64 overflow-y-auto">
+        `<p class="modal-title">Переместить в папку</p>
+         <p class="modal-sub">${escapeHtml(file.file_name)}</p>
+         <div class="picker">
             ${options.map((folder) => `
                 <button data-folder="${folder.id}" style="padding-left:${8 + folder.depth * 14}px"
-                        class="w-full text-left px-2 py-2 rounded-md text-sm text-gray-700 hover:bg-gray-100 transition truncate">
+                        class="menu-item">
                     📁 ${escapeHtml(folder.name)}
                 </button>`).join('')}
          </div>
-         <button data-close class="mt-3 w-full px-3 py-2 bg-gray-100 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-200 transition">Отмена</button>`,
+         <div class="modal-actions">
+            <button data-close class="btn btn-ghost">Отмена</button>
+         </div>`,
         (root) => {
             root.querySelectorAll('[data-folder]').forEach((btn) => {
                 btn.onclick = async () => {
@@ -494,12 +494,12 @@ function moveFile(file) {
 
 function deleteFile(file) {
     openModal(
-        `<p class="text-sm font-medium text-gray-800 mb-1">Удалить файл?</p>
-         <p class="text-xs text-gray-500 mb-3 truncate">${escapeHtml(file.file_name)}</p>
-         <p class="text-xs text-gray-500 mb-3">Запись исчезнет из каталога. Сообщение в Telegram может остаться — это каталог, а не хранилище.</p>
-         <div class="flex gap-2">
-            <button id="delCancel" class="flex-1 px-3 py-2 bg-gray-100 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-200 transition">Отмена</button>
-            <button id="delOk" class="flex-1 px-3 py-2 bg-red-600 text-white rounded-md text-sm font-medium hover:bg-red-700 transition">Удалить</button>
+        `<p class="modal-title">Удалить файл?</p>
+         <p class="modal-sub">${escapeHtml(file.file_name)}</p>
+         <p class="modal-text">Запись исчезнет из каталога. Сообщение в Telegram может остаться — это каталог, а не хранилище.</p>
+         <div class="modal-actions">
+            <button id="delCancel" class="btn btn-ghost">Отмена</button>
+            <button id="delOk" class="btn btn-danger">Удалить</button>
          </div>`,
         (root) => {
             root.querySelector('#delCancel').onclick = closeModal;
@@ -521,11 +521,12 @@ function deleteFile(file) {
 
 function createFolder() {
     openModal(
-        `<p class="text-sm font-medium text-gray-800 mb-3">Новая папка</p>
-         <input id="folderInput" placeholder="Название" class="w-full px-3 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-         <div class="mt-3 flex gap-2">
-            <button id="folderCancel" class="flex-1 px-3 py-2 bg-gray-100 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-200 transition">Отмена</button>
-            <button id="folderOk" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 transition">Создать</button>
+        `<p class="modal-title">Новая папка</p>
+         <p class="modal-sub">Будет создана внутри текущей папки.</p>
+         <input id="folderInput" class="input" placeholder="Название">
+         <div class="modal-actions">
+            <button id="folderCancel" class="btn btn-ghost">Отмена</button>
+            <button id="folderOk" class="btn btn-primary">Создать</button>
          </div>`,
         (root) => {
             const input = root.querySelector('#folderInput');
