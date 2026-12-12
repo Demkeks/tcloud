@@ -7,6 +7,7 @@ from aiohttp import web
 from app import config
 from app.bot import router
 from app.db_migrate import migrate
+from app.health import checker_loop
 from app.web import setup_web_app
 
 logging.basicConfig(
@@ -42,11 +43,26 @@ async def main():
     print(f"Каталог данных: {config.DATA_DIR}")
     print("Веб-сервер: http://0.0.0.0:8080")
     print("Бот: polling режим")
+    if config.CHECK_ENABLED:
+        print(
+            f"Проверка файлов: каждые {config.CHECK_INTERVAL_HOURS:g} ч "
+            f"порциями по {config.CHECK_BATCH}"
+        )
     print("=" * 50)
+
+    checker = None
+    if config.CHECK_ENABLED:
+        checker = asyncio.create_task(checker_loop(bot))
 
     try:
         await dp.start_polling(bot)
     finally:
+        if checker:
+            checker.cancel()
+            try:
+                await checker
+            except asyncio.CancelledError:
+                pass
         await runner.cleanup()
         await bot.session.close()
 

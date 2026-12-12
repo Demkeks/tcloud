@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from app import config
 from app.database import async_session
+from app.health import check_file
 from app.models import File, FileTag, Folder, Tag, User
 from app.thumbs import fetch_thumb
 
@@ -128,6 +129,9 @@ def _file_json(file: File) -> dict:
         "file_type": file.file_type,
         "status": file.status,
         "folder_id": file.folder_id,
+        "last_checked_at": file.last_checked_at.isoformat()
+        if file.last_checked_at
+        else None,
         "uploaded_at": file.uploaded_at.isoformat() if file.uploaded_at else None,
         "caption": file.caption,
         "tags": sorted(tag.name for tag in file.tags),
@@ -509,6 +513,35 @@ async def api_set_tags(request: web.Request):
 # --------------------------------------------------------------------------- #
 
 
+async def api_check_file(request: web.Request):
+    user_id = await get_user_id(request)
+    if not user_id:
+        return web.json_response({"error": "unauthorized"}, status=401)
+
+    data = await request.json()
+    file_id = _to_int(data.get("file_id"))
+    if file_id is None:
+        return web.json_response({"error": "invalid file_id"}, status=400)
+
+    async with async_session() as session:
+        file_record = await _load_file(session, user_id, file_id)
+        if not file_record:
+            return web.json_response({"error": "file not found"}, status=404)
+
+        outcome = await check_file(request.app["bot"], session, file_record)
+        await session.commit()
+
+        return web.json_response(
+            {
+                "result": outcome,
+                "status": file_record.status,
+                "last_checked_at": file_record.last_checked_at.isoformat()
+                if file_record.last_checked_at
+                else None,
+            }
+        )
+
+
 async def api_thumb(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
@@ -563,5 +596,6 @@ def setup_web_app(bot: "Bot"):
     app.router.add_post("/api/files/delete", api_delete_file)
     app.router.add_post("/api/files/send", api_send_file)
     app.router.add_post("/api/files/tags", api_set_tags)
+    app.router.add_post("/api/files/check", api_check_file)
 
     return app

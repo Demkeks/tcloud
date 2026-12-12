@@ -52,6 +52,20 @@ MAX_TAG_LENGTH = 32
 DEFAULT_PAGE_SIZE = 48
 MAX_PAGE_SIZE = 200
 
+# --- проверка доступности файлов ---
+# Bot API не отдаёт метаданные файлов больше 20 МБ, такие файлы
+# помечаются как «не проверено», а статус не меняется.
+CHECK_MAX_BYTES = 20 * 1024 * 1024
+CHECK_ENABLED = os.getenv("CHECK_ENABLED", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+CHECK_INTERVAL_HOURS = float(os.getenv("CHECK_INTERVAL_HOURS", "6"))
+CHECK_BATCH = int(os.getenv("CHECK_BATCH", "300"))
+CHECK_STARTUP_DELAY = float(os.getenv("CHECK_STARTUP_DELAY", "120"))
+
 
 def is_allowed(user_id: int | None) -> bool:
     if not ALLOWED_USER_IDS:

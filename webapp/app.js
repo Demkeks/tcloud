@@ -317,11 +317,13 @@ function openFileMenu(file) {
         ['Переименовать', () => { closeModal(); renameFile(file); }],
         ['Теги', () => { closeModal(); editTags(file); }],
         ['Переместить', () => { closeModal(); moveFile(file); }],
+        ['Проверить доступность', () => { closeModal(); checkFile(file); }],
         ['Удалить', () => { closeModal(); deleteFile(file); }],
     ];
 
     openModal(
-        `<p class="text-sm font-medium text-gray-800 mb-3 truncate">${escapeHtml(file.file_name)}</p>
+        `<p class="text-sm font-medium text-gray-800 truncate">${escapeHtml(file.file_name)}</p>
+         <p class="text-xs text-gray-500 mb-3">${formatSize(file.file_size)} · проверено: ${file.last_checked_at ? formatDate(file.last_checked_at) : 'никогда'}</p>
          <div class="space-y-1">
             ${actions.map(([label], i) => `
                 <button data-i="${i}" class="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-gray-100 transition ${
@@ -563,6 +565,35 @@ el('lightboxClose').onclick = () => {
 el('lightbox').onclick = (event) => {
     if (event.target === el('lightbox')) el('lightboxClose').onclick();
 };
+
+function formatDate(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    return date.toLocaleString('ru-RU', {
+        day: '2-digit', month: '2-digit', year: '2-digit',
+        hour: '2-digit', minute: '2-digit',
+    });
+}
+
+const CHECK_MESSAGES = {
+    ok: 'Файл доступен в Telegram.',
+    broken: 'Файл недоступен: Telegram его больше не отдаёт.',
+    unverified: 'Проверить нельзя: файл больше 20 МБ.',
+    retry: 'Не удалось проверить, попробуйте позже.',
+};
+
+async function checkFile(file) {
+    try {
+        const data = await api('/api/files/check', {
+            method: 'POST',
+            body: JSON.stringify({ file_id: file.id }),
+        });
+        notify(CHECK_MESSAGES[data.result] || data.result);
+        await loadFiles(true);
+    } catch (err) {
+        notify(`Ошибка проверки: ${err.message}`);
+    }
+}
 
 async function sendFile(file) {
     try {
