@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.types import MenuButtonWebApp, WebAppInfo
 from aiohttp import web
 
 from app import config
@@ -16,6 +17,27 @@ logging.basicConfig(
 )
 
 
+async def install_menu_button(bot: Bot) -> None:
+    """Поставить кнопку WebApp слева от поля ввода.
+
+    Без этого шага приложение открывается только по reply-кнопке после
+    /start. Ошибку не считаем фатальной: бот должен работать и без неё.
+    """
+    if not config.WEBAPP_URL:
+        logging.warning("WEBAPP_URL не задан — меню-кнопка WebApp не установлена")
+        return
+    try:
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(
+                text="TCloud",
+                web_app=WebAppInfo(url=config.WEBAPP_URL),
+            )
+        )
+        logging.info("меню-кнопка WebApp: %s", config.WEBAPP_URL)
+    except Exception as exc:  # noqa: BLE001
+        logging.error("не удалось поставить меню-кнопку: %s", exc)
+
+
 async def main():
     if not config.BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN не задан. Создайте .env на основе .env.example")
@@ -28,6 +50,7 @@ async def main():
     await migrate()
 
     bot = Bot(token=config.BOT_TOKEN)
+    await install_menu_button(bot)
 
     dp = Dispatcher()
     dp.include_router(router)
