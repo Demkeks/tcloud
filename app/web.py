@@ -693,12 +693,37 @@ async def api_health(request: web.Request):
     return web.json_response({"status": "ok"})
 
 
+def _asset_version(name: str) -> int:
+    """Версия статики по mtime: Telegram WebView иначе держит старый CSS."""
+    try:
+        return int((config.BASE_DIR / "webapp" / name).stat().st_mtime)
+    except OSError:
+        return 0
+
+
 async def index(request: web.Request):
-    return web.FileResponse(config.BASE_DIR / "webapp" / "index.html")
+    html = (config.BASE_DIR / "webapp" / "index.html").read_text(encoding="utf-8")
+    for asset in ("style.css", "app.js"):
+        html = html.replace(
+            f"/static/{asset}", f"/static/{asset}?v={_asset_version(asset)}"
+        )
+    return web.Response(
+        text=html,
+        content_type="text/html",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@web.middleware
+async def revalidate_static(request: web.Request, handler):
+    response = await handler(request)
+    if request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
 
 
 def setup_web_app(bot: "Bot"):
-    app = web.Application()
+    app = web.Application(middlewares=[revalidate_static])
     app["bot"] = bot
 
     app.router.add_get("/", index)

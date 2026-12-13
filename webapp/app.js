@@ -455,13 +455,9 @@ function editTags(file) {
             };
             root.querySelector('#tagCancel').onclick = closeModal;
             root.querySelector('#tagOk').onclick = async () => {
-                // Несохранённый текст в поле — тоже тег: иначе он молча теряется
-                // (именно из-за этого теги «не добавлялись»).
+                // Несохранённый текст в поле — тоже тег: иначе он молча теряется.
+                // Пустой список допустим: так теги снимаются все сразу.
                 add(input.value);
-                if (!current.length) {
-                    notify('Введите хотя бы один тег.');
-                    return;
-                }
                 closeModal();
                 try {
                     const data = await api('/api/files/tags', {
@@ -470,7 +466,11 @@ function editTags(file) {
                     });
                     file.tags = data.tags;
                     await loadAll();
-                    notify(`Теги сохранены: ${data.tags.map((t) => '#' + t).join(' ')}`);
+                    notify(
+                        data.tags.length
+                            ? `Теги сохранены: ${data.tags.map((t) => '#' + t).join(' ')}`
+                            : 'Все теги сняты.',
+                    );
                 } catch (err) {
                     notify(`Не удалось сохранить теги: ${err.message}`);
                 }

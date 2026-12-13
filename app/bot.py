@@ -91,13 +91,23 @@ async def cmd_start(message: Message, bot: Bot):
     )
 
 
+def _timestamp_name(message: Message, ext: str) -> str:
+    """Имя по времени загрузки вместо photo_AQADJiFrG78n8Uh8.jpg."""
+    moment = message.date
+    try:
+        moment = moment.astimezone()  # в локальное время сервера
+    except (ValueError, OSError):
+        pass
+    return f"{moment:%Y-%m-%d %H-%M-%S}{ext}"
+
+
 def _extract_file_info(message: Message):
     if message.photo:
         photo = message.photo[-1]
         return {
             "file_id": photo.file_id,
             "unique_id": photo.file_unique_id,
-            "file_name": f"photo_{photo.file_unique_id}.jpg",
+            "file_name": _timestamp_name(message, ".jpg"),
             "file_size": photo.file_size,
             "mime_type": "image/jpeg",
             "file_type": "photo",
@@ -141,7 +151,7 @@ def _extract_file_info(message: Message):
         return {
             "file_id": voice.file_id,
             "unique_id": voice.file_unique_id,
-            "file_name": f"voice_{voice.file_unique_id}.ogg",
+            "file_name": _timestamp_name(message, ".ogg"),
             "file_size": voice.file_size,
             "mime_type": voice.mime_type,
             "file_type": "audio",
@@ -152,7 +162,7 @@ def _extract_file_info(message: Message):
         return {
             "file_id": note.file_id,
             "unique_id": note.file_unique_id,
-            "file_name": f"video_note_{note.file_unique_id}.mp4",
+            "file_name": _timestamp_name(message, ".mp4"),
             "file_size": note.file_size,
             "mime_type": "video/mp4",
             "file_type": "video",
@@ -163,7 +173,7 @@ def _extract_file_info(message: Message):
         return {
             "file_id": sticker.file_id,
             "unique_id": sticker.file_unique_id,
-            "file_name": f"sticker_{sticker.file_unique_id}.webp",
+            "file_name": _timestamp_name(message, ".webp"),
             "file_size": sticker.file_size,
             "mime_type": "image/webp",
             "file_type": "other",
@@ -175,7 +185,7 @@ def _extract_file_info(message: Message):
             "file_id": animation.file_id,
             "unique_id": animation.file_unique_id,
             "file_name": animation.file_name
-            or f"animation_{animation.file_unique_id}.mp4",
+            or _timestamp_name(message, ".mp4"),
             "file_size": animation.file_size,
             "mime_type": animation.mime_type,
             "file_type": "other",
