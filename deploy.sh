@@ -9,12 +9,13 @@ set -euo pipefail
 DOMAIN="${DOMAIN:-}"
 BOT_TOKEN="${BOT_TOKEN:-}"
 ALLOWED_USER_IDS="${ALLOWED_USER_IDS:-}"
+EMAIL="${EMAIL:-}"
 WEBAPP_PATH="/home/USER/tcloud"
 SERVICE_USER="USER"
 
 if [[ -z "$DOMAIN" || -z "$BOT_TOKEN" ]]; then
     echo "❌ Укажите DOMAIN и BOT_TOKEN:"
-    echo "   DOMAIN=ваш-домен.freedns.org BOT_TOKEN=123456:ABC... ALLOWED_USER_IDS=111,222 sudo bash deploy.sh"
+    echo "   DOMAIN=ваш-домен.freedns.org BOT_TOKEN=123456:ABC... ALLOWED_USER_IDS=111,222 EMAIL=you@mail.com sudo bash deploy.sh"
     exit 1
 fi
 
@@ -124,8 +125,14 @@ systemctl enable nginx
 systemctl start nginx
 
 # 10. SSL-сертификат Let's Encrypt (дописывает ssl + redirect сам)
+# В non-interactive режиме certbot требует email либо явный отказ от него.
 echo "🔐 Получение SSL-сертификата..."
-certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --redirect
+if [[ -n "$EMAIL" ]]; then
+    certbot --nginx -d "$DOMAIN" -m "$EMAIL" --non-interactive --agree-tos --redirect
+else
+    certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos \
+        --register-unsafely-without-email --redirect
+fi
 nginx -t
 
 # 11. Запуск бота
