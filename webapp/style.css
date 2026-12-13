@@ -183,7 +183,6 @@ body {
     background: var(--surface);
     border-right: 1px solid var(--border);
 }
-
 .sidebar-section {
     padding: 12px 12px 4px;
 }
@@ -249,7 +248,6 @@ body {
     gap: 12px;
     margin-bottom: 16px;
 }
-
 .main-head-text {
     min-width: 0;
 }
@@ -383,8 +381,14 @@ body {
     margin-top: 4px;
 }
 
-.card-actions .btn-primary {
-    flex: 1;
+.card-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    font-size: 13px;
+    line-height: 1;
+    text-align: center;
 }
 
 /* ----------------------------------------------------------- пустое */
@@ -621,6 +625,66 @@ body {
 
 /* ---------------------------------------------------------- адаптив */
 
+.menu-toggle {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 28px;
+    padding: 0;
+    font-size: 15px;
+    line-height: 1;
+}
+
+.scrim {
+    position: fixed;
+    inset: 48px 0 0 0;
+    z-index: 25;
+    margin: 0;
+    padding: 0;
+    background: rgba(15, 23, 42, 0.45);
+    border: 0;
+}
+
+.main-head-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+}
+
+@media (max-width: 767px) {
+    .menu-toggle {
+        display: inline-flex;
+    }
+
+    /* На телефоне сайдбар — выдвижная панель, а не половина экрана. */
+    .sidebar {
+        position: fixed;
+        top: 48px;
+        bottom: 0;
+        left: 0;
+        width: 78vw;
+        max-width: 300px;
+        z-index: 30;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+    }
+
+    .sidebar.open {
+        transform: none;
+    }
+
+    .brand-title {
+        display: none;
+    }
+
+    .main-head {
+        flex-wrap: wrap;
+    }
+}
+
 @media (min-width: 640px) {
     .grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -638,7 +702,14 @@ body {
 
 @media (min-width: 768px) {
     .sidebar {
+        position: static;
         width: 256px;
+        transform: none;
+        box-shadow: none;
+    }
+
+    .scrim {
+        display: none !important;
     }
 
     .main {
@@ -654,4 +725,23 @@ body {
     .grid {
         grid-template-columns: repeat(5, minmax(0, 1fr));
     }
+}
+
+/* ------------------------------------------------- строка ввода тега */
+
+.tag-input-row {
+    display: flex;
+    gap: 6px;
+}
+
+.tag-input-row .input {
+    flex: 1;
+    min-width: 0;
+}
+
+.tag-input-row .btn {
+    flex-shrink: 0;
+    padding: 0 14px;
+    font-size: 16px;
+    line-height: 1;
 }

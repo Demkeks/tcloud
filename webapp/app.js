@@ -9,6 +9,7 @@ const state = {
     folders: [],
     tags: [],
     files: [],
+    rootId: null,
     currentFolderId: null,
     total: 0,
     offset: 0,
@@ -63,6 +64,7 @@ async function loadAll() {
             api('/api/tags'),
         ]);
         state.folders = foldersData.folders;
+        state.rootId = foldersData.root_id;
         if (state.currentFolderId === null) {
             state.currentFolderId = foldersData.root_id;
         }
@@ -98,6 +100,11 @@ async function loadFiles(reset) {
         el('currentFolderName').textContent = state.query
             ? `Поиск: ${state.query}`
             : (folder ? folder.name : 'Мои файлы');
+
+        el('btnDeleteFolder').classList.toggle(
+            'hidden',
+            state.query !== '' || state.tag !== '' || state.currentFolderId === state.rootId,
+        );
 
         el('filesCount').textContent = `${state.total} ${plural(state.total, 'файл', 'файла', 'файлов')}`;
 
@@ -163,6 +170,7 @@ function renderFolders() {
         div.onclick = () => {
             state.tag = '';
             state.currentFolderId = folder.id;
+            closeSidebar();
             loadFiles(true);
         };
         container.appendChild(div);
@@ -185,6 +193,7 @@ function renderTags() {
         div.textContent = `#${tag.name} · ${tag.count}`;
         div.onclick = () => {
             state.tag = active ? '' : tag.name;
+            closeSidebar();
             loadFiles(true);
         };
         container.appendChild(div);
@@ -272,8 +281,8 @@ function fileCard(file) {
     const actions = document.createElement('div');
     actions.className = 'card-actions';
     actions.innerHTML = `
-        <button data-action="send" class="btn btn-primary btn-xs">Отправить</button>
-        <button data-action="more" class="btn btn-ghost btn-xs">⋯</button>
+        <button data-action="send" class="btn btn-primary btn-xs" title="Отправить в чат">📤</button>
+        <button data-action="more" class="btn btn-ghost btn-xs" title="Ещё">⋯</button>
     `;
 
     actions.querySelector('[data-action="send"]').onclick = () => sendFile(file);
@@ -384,9 +393,12 @@ function editTags(file) {
 
     openModal(
         `<p class="modal-title">Теги</p>
-         <p class="hint">Максимум 10, Enter — добавить</p>
+         <p class="hint">Максимум 10. Введите тег и нажмите Enter или «+»</p>
          <div id="tagChips" class="chip-list"></div>
-         <input id="tagInput" class="input" placeholder="новый тег">
+         <div class="tag-input-row">
+            <input id="tagInput" class="input" placeholder="новый тег">
+            <button id="tagAdd" class="btn btn-ghost" title="Добавить">+</button>
+         </div>
          <div id="tagSuggestions" class="suggestions"></div>
          <div class="modal-actions">
             <button id="tagCancel" class="btn btn-ghost">Отмена</button>
@@ -437,8 +449,19 @@ function editTags(file) {
                     add(input.value);
                 }
             };
+            root.querySelector('#tagAdd').onclick = () => {
+                add(input.value);
+                input.focus();
+            };
             root.querySelector('#tagCancel').onclick = closeModal;
             root.querySelector('#tagOk').onclick = async () => {
+                // Несохранённый текст в поле — тоже тег: иначе он молча теряется
+                // (именно из-за этого теги «не добавлялись»).
+                add(input.value);
+                if (!current.length) {
+                    notify('Введите хотя бы один тег.');
+                    return;
+                }
                 closeModal();
                 try {
                     const data = await api('/api/files/tags', {
@@ -447,6 +470,7 @@ function editTags(file) {
                     });
                     file.tags = data.tags;
                     await loadAll();
+                    notify(`Теги сохранены: ${data.tags.map((t) => '#' + t).join(' ')}`);
                 } catch (err) {
                     notify(`Не удалось сохранить теги: ${err.message}`);
                 }
@@ -517,6 +541,37 @@ function deleteFile(file) {
                     await loadAll();
                 } catch (err) {
                     notify(`Не удалось удалить: ${err.message}`);
+                }
+            };
+        },
+    );
+}
+
+function deleteCurrentFolder() {
+    const folder = findFolder(state.currentFolderId);
+    if (!folder) return;
+
+    openModal(
+        `<p class="modal-title">Удалить папку?</p>
+         <p class="modal-sub">${escapeHtml(folder.name)}</p>
+         <p class="modal-text">Удалять можно только пустые папки: без файлов и вложенных папок.</p>
+         <div class="modal-actions">
+            <button id="folderDelCancel" class="btn btn-ghost">Отмена</button>
+            <button id="folderDelOk" class="btn btn-danger">Удалить</button>
+         </div>`,
+        (root) => {
+            root.querySelector('#folderDelCancel').onclick = closeModal;
+            root.querySelector('#folderDelOk').onclick = async () => {
+                closeModal();
+                try {
+                    await api('/api/folders/delete', {
+                        method: 'POST',
+                        body: JSON.stringify({ folder_id: folder.id }),
+                    });
+                    state.currentFolderId = state.rootId;
+                    await loadAll();
+                } catch (err) {
+                    notify(`Не удалось удалить папку: ${err.message}`);
                 }
             };
         },
@@ -646,6 +701,27 @@ el('btnClearFilter').onclick = () => {
 
 el('btnNewFolder').onclick = createFolder;
 el('btnRefresh').onclick = loadAll;
+el('btnDeleteFolder').onclick = deleteCurrentFolder;
+
+/* ------------------------------------------------------------------ */
+/* сайдбар: на телефоне выдвижной                                    */
+/* ------------------------------------------------------------------ */
+
+function openSidebar() {
+    el('sidebar').classList.add('open');
+    el('scrim').classList.remove('hidden');
+}
+
+function closeSidebar() {
+    el('sidebar').classList.remove('open');
+    el('scrim').classList.add('hidden');
+}
+
+el('btnMenu').onclick = () => {
+    if (el('sidebar').classList.contains('open')) closeSidebar();
+    else openSidebar();
+};
+el('scrim').onclick = closeSidebar;
 
 /* ------------------------------------------------------------------ */
 /* запуск: без initData приложение бесполезно                          */

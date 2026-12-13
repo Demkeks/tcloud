@@ -10,6 +10,7 @@
 <body>
 
     <header class="topbar">
+        <button id="btnMenu" class="btn btn-ghost menu-toggle" aria-label="Меню">&#9776;</button>
         <div class="brand">
             <span class="brand-dot"></span>
             <h1 class="brand-title">TCloud</h1>
@@ -22,7 +23,7 @@
     </header>
 
     <div class="content">
-        <nav class="sidebar">
+        <nav class="sidebar" id="sidebar">
             <div class="sidebar-section">
                 <p class="sidebar-title">Папки</p>
             </div>
@@ -34,15 +35,22 @@
             <div id="tagsList" class="nav-list"></div>
         </nav>
 
+        <div id="scrim" class="scrim hidden"></div>
+
         <main class="main">
             <div class="main-head">
                 <div class="main-head-text">
                     <h2 id="currentFolderName" class="main-title">Мои файлы</h2>
                     <div id="filesCount" class="main-count">0 файлов</div>
                 </div>
-                <button id="btnClearFilter" class="filter-chip hidden">
-                    &#10005; <span id="activeFilterText"></span>
-                </button>
+                <div class="main-head-actions">
+                    <button id="btnClearFilter" class="filter-chip hidden">
+                        &#10005; <span id="activeFilterText"></span>
+                    </button>
+                    <button id="btnDeleteFolder" class="btn btn-ghost btn-xs hidden">
+                        Удалить папку
+                    </button>
+                </div>
             </div>
 
             <div id="filesGrid" class="grid"></div>

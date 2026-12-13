@@ -274,6 +274,59 @@ async def api_create_folder(request: web.Request):
         )
 
 
+async def api_delete_folder(request: web.Request):
+    """Удалить пустую папку. Непустые не трогаем — иначе файлы осиротеют."""
+    user_id = await get_user_id(request)
+    if not user_id:
+        return unauthorized(request)
+
+    data = await request.json()
+    folder_id = _to_int(data.get("folder_id"))
+    if folder_id is None:
+        return web.json_response({"error": "invalid folder_id"}, status=400)
+
+    async with async_session() as session:
+        user, root = await _ensure_user_and_root(session, user_id)
+
+        folder = await _load_folder(session, user.id, folder_id)
+        if not folder:
+            return web.json_response({"error": "folder not found"}, status=404)
+        if folder.id == root.id:
+            return web.json_response(
+                {"error": "Нельзя удалить корневую папку"}, status=400
+            )
+
+        files_count = (
+            await session.execute(
+                select(func.count()).select_from(File).where(
+                    File.folder_id == folder.id, File.user_id == user.id
+                )
+            )
+        ).scalar_one()
+        folders_count = (
+            await session.execute(
+                select(func.count()).select_from(Folder).where(
+                    Folder.parent_id == folder.id, Folder.user_id == user.id
+                )
+            )
+        ).scalar_one()
+
+        if files_count or folders_count:
+            return web.json_response(
+                {
+                    "error": "Папка не пустая",
+                    "files": files_count,
+                    "folders": folders_count,
+                },
+                status=400,
+            )
+
+        await session.delete(folder)
+        await session.commit()
+
+    return web.json_response({"status": "deleted"})
+
+
 # --------------------------------------------------------------------------- #
 # файлы
 # --------------------------------------------------------------------------- #
@@ -456,20 +509,25 @@ async def api_send_file(request: web.Request):
             return web.json_response({"error": "file not found"}, status=404)
 
         bot = request.app["bot"]
+        # Подпись не дублирует имя файла: у фото Telegram его и так не показывает,
+        # а у документа имя видно под файлом. Показываем только то, что
+        # пользователь сам написал при загрузке.
+        caption = (file_record.caption or "").strip() or None
         try:
             if file_record.file_type == "photo":
                 await bot.send_photo(
                     user_id,
                     photo=file_record.telegram_file_id,
-                    caption=file_record.file_name,
+                    caption=caption,
                 )
             else:
                 await bot.send_document(
                     user_id,
                     document=file_record.telegram_file_id,
-                    caption=file_record.file_name,
+                    caption=caption,
                 )
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.warning("send failed for file %s: %s", file_record.id, exc)
             file_record.status = "broken"
             file_record.last_checked_at = datetime.utcnow()
             await session.commit()
@@ -609,10 +667,20 @@ async def api_thumb(request: web.Request):
         if not file_record:
             return web.json_response({"error": "file not found"}, status=404)
 
-        data = await fetch_thumb(request.app["bot"], file_record, width)
-
-    if data is None:
-        return web.json_response({"error": "no preview"}, status=404)
+        data, reason = await fetch_thumb(
+            request.app["bot"], file_record, width
+        )
+        if data is None:
+            log.warning(
+                "thumb unavailable for file %s (%s, %s байт): %s",
+                file_record.id,
+                file_record.mime_type,
+                file_record.file_size,
+                reason,
+            )
+            return web.json_response(
+                {"error": "no preview", "reason": reason}, status=404
+            )
 
     return web.Response(
         body=data,
@@ -645,6 +713,7 @@ def setup_web_app(bot: "Bot"):
     app.router.add_get("/api/tags", api_list_tags)
     app.router.add_get("/api/files/{file_id}/thumb", api_thumb)
     app.router.add_post("/api/folders", api_create_folder)
+    app.router.add_post("/api/folders/delete", api_delete_folder)
     app.router.add_post("/api/files/move", api_move_file)
     app.router.add_post("/api/files/rename", api_rename_file)
     app.router.add_post("/api/files/delete", api_delete_file)

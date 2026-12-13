@@ -47,14 +47,13 @@ def can_preview(file: File) -> bool:
     return True
 
 
-async def _download(bot, file_id: str) -> bytes | None:
+async def _download(bot, file_id: str) -> tuple[bytes | None, str]:
     try:
         tg_file = await bot.get_file(file_id)
     except Exception as exc:  # noqa: BLE001 - Telegram отвечает разными типами
-        log.info("thumb: get_file failed for %s: %s", file_id, exc)
-        return None
+        return None, f"get_file_failed: {exc}"
     if not tg_file.file_path:
-        return None
+        return None, "no_file_path"
 
     url = f"https://api.telegram.org/file/bot{bot.token}/{tg_file.file_path}"
     try:
@@ -62,18 +61,19 @@ async def _download(bot, file_id: str) -> bytes | None:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url) as response:
                 if response.status != 200:
-                    return None
+                    return None, f"http_{response.status}"
                 data = await response.read()
     except Exception as exc:  # noqa: BLE001
-        log.info("thumb: download failed for %s: %s", file_id, exc)
-        return None
+        return None, f"download_failed: {exc}"
 
+    if not data:
+        return None, "empty_body"
     if len(data) > config.THUMB_MAX_BYTES:
-        return None
-    return data
+        return None, f"too_big: {len(data)}"
+    return data, "ok"
 
 
-def _resize(raw: bytes, width: int) -> bytes | None:
+def _resize(raw: bytes, width: int) -> tuple[bytes | None, str]:
     try:
         image = Image.open(io.BytesIO(raw))
         image = image.convert("RGB")
@@ -84,34 +84,36 @@ def _resize(raw: bytes, width: int) -> bytes | None:
             )
         buffer = io.BytesIO()
         image.save(buffer, "JPEG", quality=82, optimize=True)
-        return buffer.getvalue()
+        return buffer.getvalue(), "ok"
     except Exception as exc:  # noqa: BLE001
-        log.info("thumb: resize failed: %s", exc)
-        return None
+        return None, f"resize_failed: {exc}"
 
 
-async def fetch_thumb(bot, file: File, width: int = 320) -> bytes | None:
+async def fetch_thumb(
+    bot, file: File, width: int = 320
+) -> tuple[bytes | None, str]:
+    """Вернуть (jpeg | None, reason). reason нужен для лога и тела 404."""
     width = _snap_width(width)
     path = _cache_path(file.id, width)
 
     if _is_fresh(path):
-        return path.read_bytes()
+        return path.read_bytes(), "cache"
 
     if not can_preview(file):
-        return None
+        return None, f"not_previewable: {file.file_type}/{file.mime_type}"
 
     lock = _locks.setdefault(str(path), asyncio.Lock())
     async with lock:
         if _is_fresh(path):
-            return path.read_bytes()
+            return path.read_bytes(), "cache"
 
-        raw = await _download(bot, file.telegram_file_id)
+        raw, reason = await _download(bot, file.telegram_file_id)
         if raw is None:
-            return None
+            return None, reason
 
-        data = await asyncio.to_thread(_resize, raw, width)
+        data, reason = await asyncio.to_thread(_resize, raw, width)
         if data is None:
-            return None
+            return None, reason
 
         try:
             config.THUMB_DIR.mkdir(parents=True, exist_ok=True)
@@ -119,4 +121,4 @@ async def fetch_thumb(bot, file: File, width: int = 320) -> bytes | None:
         except OSError as exc:
             log.warning("thumb: cache write failed for %s: %s", path, exc)
 
-        return data
+        return data, "ok"
