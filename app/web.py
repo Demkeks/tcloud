@@ -30,6 +30,49 @@ def _to_int(value) -> int | None:
         return None
 
 
+# --------------------------------------------------------------------------- #
+# токен для медиа
+# --------------------------------------------------------------------------- #
+
+# <img> не может отправить заголовок с initData, поэтому превью авторизуются
+# короткоживущим токеном в query-строке. initData в URL не кладём: он живёт
+# сутки и попадает в логи доступа.
+MEDIA_TOKEN_TTL = 6 * 60 * 60
+
+
+def _media_secret() -> bytes:
+    return hmac.new(
+        config.BOT_TOKEN.encode(), b"tcloud-media-token", hashlib.sha256
+    ).digest()
+
+
+def issue_media_token(user_id: int, ttl: int = MEDIA_TOKEN_TTL) -> str:
+    expires = int(time.time()) + ttl
+    payload = f"{user_id}.{expires}"
+    signature = hmac.new(
+        _media_secret(), payload.encode(), hashlib.sha256
+    ).hexdigest()[:32]
+    return f"{payload}.{signature}"
+
+
+def verify_media_token(token: str) -> int | None:
+    if not config.BOT_TOKEN:
+        return None
+    try:
+        user_part, expires_part, signature = token.split(".")
+        user_id, expires = int(user_part), int(expires_part)
+    except (AttributeError, ValueError):
+        return None
+    if expires < time.time():
+        return None
+    expected = hmac.new(
+        _media_secret(), f"{user_id}.{expires}".encode(), hashlib.sha256
+    ).hexdigest()[:32]
+    if not hmac.compare_digest(expected, signature):
+        return None
+    return user_id
+
+
 def _data_check_string(params: dict, exclude: frozenset[str]) -> str:
     return "\n".join(
         f"{key}={params[key]}" for key in sorted(params) if key not in exclude
@@ -103,6 +146,15 @@ async def get_user_id(request: web.Request) -> int | None:
         or request.query.get("initData")
     )
     if not init_data:
+        # Запрос от <img>: только короткоживущий токен.
+        token = request.query.get("t")
+        if token:
+            user_id = verify_media_token(token)
+            if user_id is None or not config.is_allowed(user_id):
+                request["auth_reason"] = "bad_media_token"
+                return None
+            request["auth_reason"] = "media_token"
+            return user_id
         request["auth_reason"] = "no_init_data"
         return None
 
@@ -689,6 +741,16 @@ async def api_thumb(request: web.Request):
     )
 
 
+async def api_media_token(request: web.Request):
+    """Выдать токен для загрузки превью через <img>."""
+    user_id = await get_user_id(request)
+    if not user_id:
+        return unauthorized(request)
+    return web.json_response(
+        {"token": issue_media_token(user_id), "ttl": MEDIA_TOKEN_TTL}
+    )
+
+
 async def api_health(request: web.Request):
     return web.json_response({"status": "ok"})
 
@@ -733,6 +795,7 @@ def setup_web_app(bot: "Bot"):
     )
 
     app.router.add_get("/api/health", api_health)
+    app.router.add_post("/api/media-token", api_media_token)
     app.router.add_get("/api/folders", api_folders)
     app.router.add_get("/api/files", api_files)
     app.router.add_get("/api/tags", api_list_tags)

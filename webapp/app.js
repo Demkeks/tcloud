@@ -11,6 +11,7 @@ const state = {
     files: [],
     rootId: null,
     currentFolderId: null,
+    mediaToken: '',
     total: 0,
     offset: 0,
     hasMore: false,
@@ -59,6 +60,7 @@ function notify(text) {
 
 async function loadAll() {
     try {
+        await ensureMediaToken();
         const [foldersData, tagsData] = await Promise.all([
             api('/api/folders'),
             api('/api/tags'),
@@ -75,6 +77,18 @@ async function loadAll() {
     } catch (err) {
         console.error(err);
     }
+}
+
+async function ensureMediaToken(force) {
+    if (state.mediaToken && !force) return state.mediaToken;
+    const data = await api('/api/media-token', { method: 'POST', body: '{}' });
+    state.mediaToken = data.token;
+    return state.mediaToken;
+}
+
+function thumbUrl(file) {
+    const token = encodeURIComponent(state.mediaToken || '');
+    return `/api/files/${file.id}/thumb?w=320&t=${token}`;
 }
 
 async function loadFiles(reset) {
@@ -236,8 +250,17 @@ function fileCard(file) {
         img.loading = 'lazy';
         img.alt = file.file_name;
         img.className = 'card-img';
-        img.src = `/api/files/${file.id}/thumb?w=320`;
-        img.onerror = () => {
+        img.src = thumbUrl(file);
+        img.onerror = async () => {
+            // Токен мог истечь: обновляем его один раз и пробуем снова.
+            if (!img.dataset.retried) {
+                img.dataset.retried = '1';
+                try {
+                    await ensureMediaToken(true);
+                    img.src = thumbUrl(file);
+                    return;
+                } catch (_) { /* падаем в иконку */ }
+            }
             img.remove();
             preview.innerHTML = `<span class="card-icon">${iconFor(file)}</span>`;
         };
