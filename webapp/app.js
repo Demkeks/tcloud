@@ -29,8 +29,13 @@ async function api(endpoint, options = {}) {
     const res = await fetch(endpoint, { ...options, headers });
 
     if (res.status === 401) {
-        notify('Ошибка авторизации. Перезапустите приложение.');
-        throw new Error('Unauthorized');
+        let reason = '';
+        try {
+            const body = await res.json();
+            if (body && body.reason) reason = ` [${body.reason}]`;
+        } catch (_) { /* не json */ }
+        notify(`Ошибка авторизации${reason}. Перезапустите приложение.`);
+        throw new Error(`Unauthorized${reason}`);
     }
     if (!res.ok) {
         let message = `Ошибка ${res.status}`;

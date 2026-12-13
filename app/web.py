@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import time
 from datetime import datetime
 from urllib.parse import parse_qsl
@@ -13,6 +14,8 @@ from app.database import async_session
 from app.health import check_file
 from app.models import File, FileTag, Folder, Tag, User
 from app.thumbs import fetch_thumb
+
+log = logging.getLogger(__name__)
 
 BOT_TOKEN = config.BOT_TOKEN
 
@@ -27,40 +30,71 @@ def _to_int(value) -> int | None:
         return None
 
 
-def validate_init_data(init_data: str) -> dict | None:
+def _data_check_string(params: dict, exclude: frozenset[str]) -> str:
+    return "\n".join(
+        f"{key}={params[key]}" for key in sorted(params) if key not in exclude
+    )
+
+
+def _sign(secret_key: bytes, data_check_string: str) -> str:
+    return hmac.new(
+        secret_key, data_check_string.encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def validate_init_data(init_data: str) -> tuple[dict | None, str]:
+    """Проверить initData Telegram.
+
+    Возвращает (user, reason). reason — короткий код для лога и ответа API,
+    чтобы 401 можно было расшифровать без догадок.
+
+    Особенность: с Bot API 8.0 клиенты присылают поле `signature`, которое в
+    data-check-string не входит. Порядок проверок: сначала по документации
+    (без hash и signature), при неудаче — старый вариант (без одного hash),
+    чтобы работать и со старыми клиентами.
+    """
     try:
         params = dict(parse_qsl(init_data, keep_blank_values=True))
-        hash_value = params.pop("hash", None)
-        if not hash_value:
-            return None
-
-        data_check_string = "\n".join(
-            f"{k}={v}" for k, v in sorted(params.items())
-        )
-
-        secret_key = hmac.new(
-            b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256
-        ).digest()
-        calculated_hash = hmac.new(
-            secret_key, data_check_string.encode(), hashlib.sha256
-        ).hexdigest()
-
-        if not hmac.compare_digest(calculated_hash, hash_value):
-            return None
-
-        # Подпись верна — теперь проверяем свежесть, иначе перехваченный
-        # initData остаётся валидным навсегда.
-        auth_date = _to_int(params.get("auth_date"))
-        if auth_date is None or abs(time.time() - auth_date) > INIT_DATA_MAX_AGE:
-            return None
-
-        user_json = params.get("user")
-        if not user_json:
-            return None
-
-        return json.loads(user_json)
     except Exception:
-        return None
+        return None, "init_data_unparsable"
+
+    hash_value = params.get("hash")
+    if not hash_value:
+        return None, "no_hash"
+    if not BOT_TOKEN:
+        return None, "no_bot_token"
+
+    secret_key = hmac.new(
+        b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256
+    ).digest()
+
+    candidates = (
+        _data_check_string(params, frozenset({"hash", "signature"})),
+        _data_check_string(params, frozenset({"hash"})),
+    )
+    if not any(
+        hmac.compare_digest(_sign(secret_key, candidate), hash_value)
+        for candidate in candidates
+    ):
+        return None, "bad_hash"
+
+    # Подпись верна — теперь проверяем свежесть, иначе перехваченный
+    # initData остаётся валидным навсегда.
+    auth_date = _to_int(params.get("auth_date"))
+    if auth_date is None:
+        return None, "no_auth_date"
+    skew = time.time() - auth_date
+    if abs(skew) > INIT_DATA_MAX_AGE:
+        return None, f"stale_auth_date({int(skew)}s)"
+
+    user_json = params.get("user")
+    if not user_json:
+        return None, "no_user"
+
+    try:
+        return json.loads(user_json), "ok"
+    except Exception:
+        return None, "user_not_json"
 
 
 async def get_user_id(request: web.Request) -> int | None:
@@ -69,14 +103,34 @@ async def get_user_id(request: web.Request) -> int | None:
         or request.query.get("initData")
     )
     if not init_data:
+        request["auth_reason"] = "no_init_data"
         return None
-    user = validate_init_data(init_data)
+
+    user, reason = validate_init_data(init_data)
+    request["auth_reason"] = reason
     if not user:
+        log.warning("auth failed (%s) from %s", reason, request.remote)
         return None
+
     user_id = _to_int(user.get("id"))
-    if user_id is None or not config.is_allowed(user_id):
+    if user_id is None:
+        request["auth_reason"] = "no_user_id"
+        return None
+    if not config.is_allowed(user_id):
+        request["auth_reason"] = "not_allowed"
+        log.warning("auth denied: user %s отсутствует в ALLOWED_USER_IDS", user_id)
         return None
     return user_id
+
+
+def unauthorized(request: web.Request) -> web.Response:
+    return web.json_response(
+        {
+            "error": "unauthorized",
+            "reason": request.get("auth_reason", "unknown"),
+        },
+        status=401,
+    )
 
 
 async def _ensure_user_and_root(session, user_id: int):
@@ -148,7 +202,7 @@ def _file_json(file: File) -> dict:
 async def api_folders(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     async with async_session() as session:
         user, root = await _ensure_user_and_root(session, user_id)
@@ -183,7 +237,7 @@ async def api_folders(request: web.Request):
 async def api_create_folder(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     name = str(data.get("name") or "").strip()[:255]
@@ -228,7 +282,7 @@ async def api_create_folder(request: web.Request):
 async def api_files(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     folder_id_param = request.query.get("folder_id")
     query = (request.query.get("q") or "").strip()
@@ -293,7 +347,7 @@ async def api_files(request: web.Request):
 async def api_move_file(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     file_id = _to_int(data.get("file_id"))
@@ -327,7 +381,7 @@ async def api_move_file(request: web.Request):
 async def api_rename_file(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     file_id = _to_int(data.get("file_id"))
@@ -351,7 +405,7 @@ async def api_rename_file(request: web.Request):
 async def api_delete_file(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     file_id = _to_int(data.get("file_id"))
@@ -387,7 +441,7 @@ async def api_delete_file(request: web.Request):
 async def api_send_file(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     file_id = _to_int(data.get("file_id"))
@@ -435,7 +489,7 @@ async def api_send_file(request: web.Request):
 async def api_list_tags(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     async with async_session() as session:
         user, _ = await _ensure_user_and_root(session, user_id)
@@ -456,7 +510,7 @@ async def api_list_tags(request: web.Request):
 async def api_set_tags(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     file_id = _to_int(data.get("file_id"))
@@ -516,7 +570,7 @@ async def api_set_tags(request: web.Request):
 async def api_check_file(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     data = await request.json()
     file_id = _to_int(data.get("file_id"))
@@ -545,7 +599,7 @@ async def api_check_file(request: web.Request):
 async def api_thumb(request: web.Request):
     user_id = await get_user_id(request)
     if not user_id:
-        return web.json_response({"error": "unauthorized"}, status=401)
+        return unauthorized(request)
 
     file_id = _to_int(request.match_info.get("file_id"))
     width = _to_int(request.query.get("w")) or 320
