@@ -30,8 +30,17 @@ python main.py
 Сервис слушает `0.0.0.0:8080`. Для Telegram WebApp нужен HTTPS — nginx
 настраивается в `deploy.sh`.
 
+Самый простой путь: зайти на сервер, перейти в каталог проекта и запустить
+скрипт — он спросит домен и токен, а права поднимет сам:
+
 ```bash
-DOMAIN=мой-домен.freedns.org BOT_TOKEN=123:ABC ALLOWED_USER_IDS=111,222 sudo bash deploy.sh
+cd ~/tcloud && bash deploy.sh
+```
+
+Без вопросов — то же самое переменными окружения:
+
+```bash
+DOMAIN=мой-домен.freedns.org BOT_TOKEN=123:ABC bash deploy.sh
 ```
 
 ## Структура

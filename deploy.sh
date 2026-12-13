@@ -4,11 +4,14 @@ set -euo pipefail
 # =============================================================================
 # TCloud Deploy Script
 #
-# Запуск (путь и пользователь определяются сами):
-#   sudo DOMAIN=домен.freedns.org BOT_TOKEN=123:ABC EMAIL=you@mail.com bash deploy.sh
+# Запуск в две строки, без sudo и без многострочных продолжений:
+#   cd /home/<user>/tcloud
+#   bash deploy.sh
 #
-# Переопределить при необходимости:
-#   WEBAPP_PATH=/opt/tcloud SERVICE_USER=myuser
+# Скрипт сам запросит домен, токен и (необязательно) email, затем сам поднимет
+# права через sudo. Всё можно передать и переменными окружения:
+#   DOMAIN=... BOT_TOKEN=... EMAIL=... bash deploy.sh
+#   WEBAPP_PATH=/opt/tcloud SERVICE_USER=myuser bash deploy.sh
 # =============================================================================
 
 DOMAIN="${DOMAIN:-}"
@@ -19,18 +22,43 @@ EMAIL="${EMAIL:-}"
 # Каталог с проектом = каталог, где лежит этот скрипт.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WEBAPP_PATH="${WEBAPP_PATH:-$SCRIPT_DIR}"
-# Пользователь, от чьего имени работает сервис. При запуске через sudo — тот,
-# кто вызвал sudo.
-SERVICE_USER="${SERVICE_USER:-${SUDO_USER:-$(id -un)}}"
 
-if [[ "$SERVICE_USER" == "root" ]]; then
-    echo "❌ Не запускайте от root без sudo: сервис получит пользователя root."
-    exit 1
+# Не хватает обязательного — спрашиваем (только в интерактивном терминале).
+if [[ -z "$DOMAIN" && -t 0 ]]; then
+    read -r -p "Домен (например tcloud.example.org): " DOMAIN
+fi
+if [[ -z "$BOT_TOKEN" && -t 0 ]]; then
+    read -r -p "Токен бота от @BotFather: " BOT_TOKEN
+fi
+if [[ -z "$EMAIL" && -t 0 ]]; then
+    read -r -p "Email для Let's Encrypt (Enter — пропустить): " EMAIL || true
 fi
 
 if [[ -z "$DOMAIN" || -z "$BOT_TOKEN" ]]; then
-    echo "❌ Укажите DOMAIN и BOT_TOKEN:"
-    echo "   DOMAIN=ваш-домен.freedns.org BOT_TOKEN=123456:ABC... ALLOWED_USER_IDS=111,222 EMAIL=you@mail.com sudo bash deploy.sh"
+    echo "❌ Нужны DOMAIN и BOT_TOKEN"
+    echo "   DOMAIN=ваш-домен.freedns.org BOT_TOKEN=123456:ABC... bash deploy.sh"
+    exit 1
+fi
+
+# Дальше нужен root: перезапускаем себя через sudo, передав только свои
+# переменные (никаких многострочных команд в терминале).
+if [[ "$EUID" -ne 0 ]]; then
+    echo "🔑 Требуются права root — перезапуск через sudo..."
+    exec sudo env \
+        DOMAIN="$DOMAIN" \
+        BOT_TOKEN="$BOT_TOKEN" \
+        ALLOWED_USER_IDS="$ALLOWED_USER_IDS" \
+        EMAIL="$EMAIL" \
+        WEBAPP_PATH="$WEBAPP_PATH" \
+        bash "$SCRIPT_DIR/deploy.sh"
+fi
+
+# Пользователь, от чьего имени работает сервис. Под sudo — тот, кто вызвал sudo.
+SERVICE_USER="${SERVICE_USER:-${SUDO_USER:-$(id -un)}}"
+
+if [[ "$SERVICE_USER" == "root" ]]; then
+    echo "❌ Не удалось определить пользователя для сервиса."
+    echo "   Передайте его явно: sudo SERVICE_USER=myuser bash deploy.sh"
     exit 1
 fi
 
