@@ -3,7 +3,6 @@ if (tg) {
     tg.expand();
     tg.ready();
 }
-
 const PAGE_SIZE = 48;
 
 const state = {
@@ -648,4 +647,30 @@ el('btnClearFilter').onclick = () => {
 el('btnNewFolder').onclick = createFolder;
 el('btnRefresh').onclick = loadAll;
 
-loadAll();
+/* ------------------------------------------------------------------ */
+/* запуск: без initData приложение бесполезно                          */
+/* ------------------------------------------------------------------ */
+
+function showGate(title, text, icon = '🔒') {
+    el('gateIcon').textContent = icon;
+    el('gateTitle').textContent = title;
+    el('gateText').textContent = text;
+    el('gate').classList.remove('hidden');
+    el('emptyState').classList.add('hidden');
+    el('filesGrid').classList.add('hidden');
+}
+
+if (!window.Telegram) {
+    showGate(
+        'Не загрузился Telegram SDK',
+        'Скрипт telegram.org/js/telegram-web-app.js не загрузился — вероятно, сеть или блокировщик режет запрос. Если страница открыта в браузере, это ожидаемо: приложение работает только внутри Telegram.',
+        '📡',
+    );
+} else if (!tg || !tg.initData) {
+    showGate(
+        'Страница открыта вне Telegram',
+        'Telegram не передал данные авторизации (initData). Откройте бота и нажмите кнопку «TCloud» слева от поля ввода — по прямой ссылке в браузере приложение не работает.',
+    );
+} else {
+    loadAll();
+}
