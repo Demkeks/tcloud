@@ -1,4 +1,5 @@
 import logging
+from datetime import timezone
 
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.filters import CommandStart
@@ -92,13 +93,16 @@ async def cmd_start(message: Message, bot: Bot):
 
 
 def _timestamp_name(message: Message, ext: str) -> str:
-    """Имя по времени загрузки вместо photo_AQADJiFrG78n8Uh8.jpg."""
+    """Имя по времени отправки, всегда в UTC — с явной пометкой.
+
+    Время сервера и часовой пояс пользователя не совпадают, поэтому
+    локальное время в имени всегда будет казаться «неправильным».
+    UTC с суффиксом читается однозначно: 2026-12-13 10-24-51 UTC.jpg
+    """
     moment = message.date
-    try:
-        moment = moment.astimezone()  # в локальное время сервера
-    except (ValueError, OSError):
-        pass
-    return f"{moment:%Y-%m-%d %H-%M-%S}{ext}"
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc)
+    return f"{moment:%Y-%m-%d %H-%M-%S} UTC{ext}"
 
 
 def _extract_file_info(message: Message):

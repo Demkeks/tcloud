@@ -3,7 +3,7 @@ import hmac
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import parse_qsl
 
 from aiohttp import web
@@ -227,6 +227,14 @@ async def _load_file(session, user_id: int, file_id: int | None) -> File | None:
     return result.scalar_one_or_none()
 
 
+def _iso_utc(moment: datetime | None) -> str | None:
+    """В БД хранится naive UTC, а браузер без суффикса 'Z' читает такие
+    строки как локальное время. Отсюда сдвиг на часовой пояс."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def _file_json(file: File) -> dict:
     return {
         "id": file.id,
@@ -236,10 +244,8 @@ def _file_json(file: File) -> dict:
         "file_type": file.file_type,
         "status": file.status,
         "folder_id": file.folder_id,
-        "last_checked_at": file.last_checked_at.isoformat()
-        if file.last_checked_at
-        else None,
-        "uploaded_at": file.uploaded_at.isoformat() if file.uploaded_at else None,
+        "last_checked_at": _iso_utc(file.last_checked_at),
+        "uploaded_at": _iso_utc(file.uploaded_at),
         "caption": file.caption,
         "tags": sorted(tag.name for tag in file.tags),
         "has_preview": file.file_type == "photo"
@@ -769,9 +775,7 @@ async def api_check_file(request: web.Request):
             {
                 "result": outcome,
                 "status": file_record.status,
-                "last_checked_at": file_record.last_checked_at.isoformat()
-                if file_record.last_checked_at
-                else None,
+                "last_checked_at": _iso_utc(file_record.last_checked_at),
             }
         )
 
