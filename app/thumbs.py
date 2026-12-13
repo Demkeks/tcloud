@@ -122,3 +122,13 @@ async def fetch_thumb(
             log.warning("thumb: cache write failed for %s: %s", path, exc)
 
         return data, "ok"
+
+
+def drop_thumb_cache(file_id: int) -> None:
+    """Убрать кэш превью удалённого файла."""
+    for width in config.THUMB_WIDTHS:
+        path = _cache_path(file_id, width)
+        try:
+            path.unlink()
+        except OSError:
+            pass

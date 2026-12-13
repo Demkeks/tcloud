@@ -40,11 +40,15 @@ async function api(endpoint, options = {}) {
     }
     if (!res.ok) {
         let message = `Ошибка ${res.status}`;
+        let body = null;
         try {
-            const body = await res.json();
+            body = await res.json();
             if (body.error) message = body.error;
         } catch (_) { /* not json */ }
-        throw new Error(message);
+        const error = new Error(message);
+        error.status = res.status;
+        error.body = body;
+        throw error;
     }
     return res.json();
 }
@@ -577,7 +581,7 @@ function deleteCurrentFolder() {
     openModal(
         `<p class="modal-title">Удалить папку?</p>
          <p class="modal-sub">${escapeHtml(folder.name)}</p>
-         <p class="modal-text">Удалять можно только пустые папки: без файлов и вложенных папок.</p>
+         <p class="modal-text">Если внутри есть файлы, приложение спросит подтверждение и удалит всё содержимое.</p>
          <div class="modal-actions">
             <button id="folderDelCancel" class="btn btn-ghost">Отмена</button>
             <button id="folderDelOk" class="btn btn-danger">Удалить</button>
@@ -587,14 +591,62 @@ function deleteCurrentFolder() {
             root.querySelector('#folderDelOk').onclick = async () => {
                 closeModal();
                 try {
-                    await api('/api/folders/delete', {
-                        method: 'POST',
-                        body: JSON.stringify({ folder_id: folder.id }),
-                    });
+                    await deleteFolder(folder.id, false);
                     state.currentFolderId = state.rootId;
                     await loadAll();
                 } catch (err) {
+                    if (err.status === 400 && err.body && err.body.requires_force) {
+                        confirmCascadeDelete(folder, err.body);
+                        return;
+                    }
                     notify(`Не удалось удалить папку: ${err.message}`);
+                }
+            };
+        },
+    );
+}
+
+function deleteFolder(folderId, force) {
+    return api('/api/folders/delete', {
+        method: 'POST',
+        body: JSON.stringify({ folder_id: folderId, force }),
+    });
+}
+
+function pluralize(n, one, few, many) {
+    return `${n} ${plural(n, one, few, many)}`;
+}
+
+function confirmCascadeDelete(folder, counts) {
+    const files = pluralize(counts.files, 'файл', 'файла', 'файлов');
+    const folders = pluralize(counts.folders, 'подпапка', 'подпапки', 'подпапок');
+
+    openModal(
+        `<p class="modal-title">Удалить всё содержимое?</p>
+         <p class="modal-sub">${escapeHtml(folder.name)}</p>
+         <p class="modal-text">
+            Внутри: <b>${files}</b> и <b>${folders}</b>.
+            Файлы исчезнут из каталога, вложенные папки тоже будут удалены.
+            Действие необратимо.
+         </p>
+         <div class="modal-actions">
+            <button id="cascadeCancel" class="btn btn-ghost">Отмена</button>
+            <button id="cascadeOk" class="btn btn-danger">Удалить всё</button>
+         </div>`,
+        (root) => {
+            root.querySelector('#cascadeCancel').onclick = closeModal;
+            root.querySelector('#cascadeOk').onclick = async () => {
+                closeModal();
+                try {
+                    const result = await deleteFolder(folder.id, true);
+                    state.currentFolderId = state.rootId;
+                    await loadAll();
+                    notify(
+                        `Удалено: ${pluralize(result.files, 'файл', 'файла', 'файлов')}, ` +
+                        `${pluralize(result.folders, 'папка', 'папки', 'папок')}.`,
+                    );
+                } catch (err) {
+                    notify(`Не удалось удалить: ${err.message}`);
                 }
             };
         },

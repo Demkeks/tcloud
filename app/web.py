@@ -7,13 +7,14 @@ from datetime import datetime
 from urllib.parse import parse_qsl
 
 from aiohttp import web
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 
 from app import config
 from app.database import async_session
 from app.health import check_file
 from app.models import File, FileTag, Folder, Tag, User
-from app.thumbs import fetch_thumb
+from app.thumbs import drop_thumb_cache, fetch_thumb
 
 log = logging.getLogger(__name__)
 
@@ -326,14 +327,39 @@ async def api_create_folder(request: web.Request):
         )
 
 
+async def _folder_subtree(session, user_id: int, root_id: int) -> list[Folder]:
+    """Папка и все вложенные, без рекурсивных CTE — обход по уровням."""
+    root = await _load_folder(session, user_id, root_id)
+    if not root:
+        return []
+
+    found = [root]
+    frontier = [root.id]
+    while frontier:
+        result = await session.execute(
+            select(Folder).where(
+                Folder.user_id == user_id, Folder.parent_id.in_(frontier)
+            )
+        )
+        children = list(result.scalars().all())
+        found.extend(children)
+        frontier = [child.id for child in children]
+    return found
+
+
 async def api_delete_folder(request: web.Request):
-    """Удалить пустую папку. Непустые не трогаем — иначе файлы осиротеют."""
+    """Удалить папку.
+
+    Без `force` папка удаляется только пустой — клиент сначала узнаёт счётчики.
+    С `force: true` удаляется папка, все подпапки и все файлы в них.
+    """
     user_id = await get_user_id(request)
     if not user_id:
         return unauthorized(request)
 
     data = await request.json()
     folder_id = _to_int(data.get("folder_id"))
+    force = bool(data.get("force"))
     if folder_id is None:
         return web.json_response({"error": "invalid folder_id"}, status=400)
 
@@ -348,35 +374,79 @@ async def api_delete_folder(request: web.Request):
                 {"error": "Нельзя удалить корневую папку"}, status=400
             )
 
-        files_count = (
-            await session.execute(
-                select(func.count()).select_from(File).where(
-                    File.folder_id == folder.id, File.user_id == user.id
-                )
-            )
-        ).scalar_one()
-        folders_count = (
-            await session.execute(
-                select(func.count()).select_from(Folder).where(
-                    Folder.parent_id == folder.id, Folder.user_id == user.id
-                )
-            )
-        ).scalar_one()
+        subtree = await _folder_subtree(session, user.id, folder.id)
+        subtree_ids = [item.id for item in subtree]
 
-        if files_count or folders_count:
+        files = list(
+            (
+                await session.execute(
+                    select(File).where(
+                        File.user_id == user.id,
+                        File.folder_id.in_(subtree_ids),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        if (files or len(subtree) > 1) and not force:
             return web.json_response(
                 {
                     "error": "Папка не пустая",
-                    "files": files_count,
-                    "folders": folders_count,
+                    "files": len(files),
+                    "folders": len(subtree) - 1,
+                    "requires_force": True,
                 },
                 status=400,
             )
 
-        await session.delete(folder)
+        message_ids = [f.message_id for f in files if f.message_id]
+        file_ids = [f.id for f in files]
+
+        if file_ids:
+            await session.execute(
+                sa_delete(FileTag).where(FileTag.file_id.in_(file_ids))
+            )
+            await session.execute(sa_delete(File).where(File.id.in_(file_ids)))
+
+        # Листья первыми: если включены внешние ключи, удаление родителя
+        # раньше детей упадёт.
+        for item in reversed(subtree):
+            await session.execute(sa_delete(Folder).where(Folder.id == item.id))
+
         await session.commit()
 
-    return web.json_response({"status": "deleted"})
+    for file_id in file_ids:
+        drop_thumb_cache(file_id)
+
+    # Сообщения в Telegram удаляем по возможности; старые (48 ч) не удалятся.
+    deleted_messages = 0
+    bot = request.app["bot"]
+    for message_id in message_ids:
+        try:
+            await bot.delete_message(user_id, message_id)
+            deleted_messages += 1
+        except Exception:  # noqa: BLE001
+            pass
+
+    log.info(
+        "folder %s deleted by %s: файлов %s, папок %s, сообщений %s",
+        folder_id,
+        user_id,
+        len(file_ids),
+        len(subtree),
+        deleted_messages,
+    )
+
+    return web.json_response(
+        {
+            "status": "deleted",
+            "files": len(file_ids),
+            "folders": len(subtree),
+            "messages": deleted_messages,
+        }
+    )
 
 
 # --------------------------------------------------------------------------- #
