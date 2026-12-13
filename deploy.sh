@@ -3,15 +3,30 @@ set -euo pipefail
 
 # =============================================================================
 # TCloud Deploy Script
-# Сервер: SERVER_IP, пользователь: USER
+#
+# Запуск (путь и пользователь определяются сами):
+#   sudo DOMAIN=домен.freedns.org BOT_TOKEN=123:ABC EMAIL=you@mail.com bash deploy.sh
+#
+# Переопределить при необходимости:
+#   WEBAPP_PATH=/opt/tcloud SERVICE_USER=myuser
 # =============================================================================
 
 DOMAIN="${DOMAIN:-}"
 BOT_TOKEN="${BOT_TOKEN:-}"
 ALLOWED_USER_IDS="${ALLOWED_USER_IDS:-}"
 EMAIL="${EMAIL:-}"
-WEBAPP_PATH="/home/USER/tcloud"
-SERVICE_USER="USER"
+
+# Каталог с проектом = каталог, где лежит этот скрипт.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WEBAPP_PATH="${WEBAPP_PATH:-$SCRIPT_DIR}"
+# Пользователь, от чьего имени работает сервис. При запуске через sudo — тот,
+# кто вызвал sudo.
+SERVICE_USER="${SERVICE_USER:-${SUDO_USER:-$(id -un)}}"
+
+if [[ "$SERVICE_USER" == "root" ]]; then
+    echo "❌ Не запускайте от root без sudo: сервис получит пользователя root."
+    exit 1
+fi
 
 if [[ -z "$DOMAIN" || -z "$BOT_TOKEN" ]]; then
     echo "❌ Укажите DOMAIN и BOT_TOKEN:"
@@ -47,9 +62,12 @@ ufw allow 80/tcp || true
 ufw allow 443/tcp || true
 echo "y" | ufw enable || true
 
-# 5. Копирование проекта (если ещё не скопирован)
-echo "📁 Подготовка проекта в $WEBAPP_PATH..."
-mkdir -p "$WEBAPP_PATH"
+# 5. Проект уже на месте (скрипт запускается из каталога проекта)
+echo "📁 Проект: $WEBAPP_PATH"
+if [[ ! -f "$WEBAPP_PATH/main.py" ]]; then
+    echo "❌ В $WEBAPP_PATH нет main.py. Запустите скрипт из каталога проекта."
+    exit 1
+fi
 
 # 6. Виртуальное окружение
 echo "🐍 Создание виртуального окружения..."
