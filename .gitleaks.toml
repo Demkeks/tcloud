@@ -1,0 +1,17 @@
+# Конфигурация gitleaks: правила по умолчанию + исключения для этого репозитория.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Плейсхолдеры и примеры в .env.example — не секреты"
+paths = ['''\.env\.example$''']
+
+[[allowlists]]
+description = "Тестовые фикстуры и комментарии в документации"
+paths = ['''(^|/)webapp/(index|style)\.''']
+
+[[allowlists]]
+description = "Идентификатор бота в примерах команд curl в README"
+regexTarget = "match"
+regexes = ['''bot<[^>]*>''']

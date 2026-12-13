@@ -1,0 +1,24 @@
+#!/bin/sh
+# Проверка закоммиченного на секреты (gitleaks) перед коммитом.
+#
+# Включается один раз:
+#   git config core.hooksPath .githooks
+#
+# Если gitleaks не установлен, коммит не блокируется — иначе хук мешал бы
+# работать на машинах без него. Установка:
+#   https://github.com/gitleaks/gitleaks/releases
+
+set -eu
+
+config="$(git rev-parse --show-toplevel)/.gitleaks.toml"
+
+if command -v gitleaks >/dev/null 2>&1; then
+    leakhunter="gitleaks"
+elif [ -x "$HOME/.local/bin/gitleaks" ]; then
+    leakhunter="$HOME/.local/bin/gitleaks"
+else
+    echo "gitleaks не установлен — проверка секретов пропущена" >&2
+    exit 0
+fi
+
+exec "$leakhunter" git --staged --no-banner --redact --config "$config" .
