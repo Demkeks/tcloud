@@ -86,37 +86,3 @@ DOMAIN=мой-домен.freedns.org BOT_TOKEN=123:ABC bash deploy.sh
 Настройки: `CHECK_ENABLED`, `CHECK_INTERVAL_HOURS` (6), `CHECK_BATCH` (300),
 `CHECK_STARTUP_DELAY` (120 c). Проверяются в первую очередь те файлы, которые
 давно не проверялись, поэтому большая библиотека обходится за несколько циклов.
-
-## Секреты
-
-Репозиторий публичный, поэтому в нём не должно быть ничего личного: токенов,
-IP серверов, логинов, приватных адресов. Это проверяется автоматически в двух
-местах.
-
-**Локально, перед каждым коммитом** — хук gitleaks. Включается один раз:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-Установить сам gitleaks (один бинарник):
-
-```bash
-curl -sSL -o gl.tar.gz \
-  https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-tar xzf gl.tar.gz gitleaks && mv gitleaks ~/.local/bin/
-```
-
-Хук сканирует только то, что попадает в коммит (`--staged`), и блокирует его
-при находке. Если gitleaks не установлен — предупреждает и пропускает, чтобы
-не мешать работе.
-
-**В CI** — `.github/workflows/secrets.yml` сканирует всю историю на каждый
-push и pull request. Конфиг — `.gitleaks.toml`, где в исключения попадают
-только плейсхолдеры из `.env.example`.
-
-Ручной прогон:
-
-```bash
-gitleaks git --no-banner --redact --config .gitleaks.toml .
-```
